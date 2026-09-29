@@ -1,0 +1,6 @@
+.env
+backend/.env
+**/__pycache__/
+*.py[cod]
+ml/model.pkl
+ml/artifacts/
