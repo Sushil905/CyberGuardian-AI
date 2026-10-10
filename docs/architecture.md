@@ -1,11 +1,11 @@
 # System architecture
 
-CyberGuardian AI separates its web client, Go API, MySQL persistence, and Python ML utilities. The API owns authentication, validation, authorization, log persistence, threat/risk workflows, and dashboard aggregation. The ML module owns feature preparation and Isolation Forest training/inference; the API-to-ML integration will be selected during integration work.
+CyberGuardian AI separates its web client, FastAPI service, MySQL persistence, and Python ML utilities. The API owns authentication, validation, authorization, log persistence, threat/risk workflows, and dashboard aggregation. Detection is modular so additional AI models can be added behind the detector service.
 
 ```mermaid
 flowchart LR
     Analyst[Admin / Security Analyst] --> Web[React + Tailwind frontend]
-    Web -->|HTTPS + JWT| API[Go REST API]
+    Web -->|HTTPS + JWT| API[FastAPI REST API]
     API --> Auth[Authentication and RBAC]
     API --> Logs[Log ingestion and search]
     API --> Detect[Detection orchestration]
@@ -39,4 +39,4 @@ flowchart LR
 
 ## Status
 
-This is the target architecture. The repository currently contains the MySQL schema and initial Python API/ML scaffolds; the API scaffold is being migrated to Go before implementation proceeds.
+The backend implements authentication, log ingestion, dashboard analytics, threat detection, risk scores, and alert management. The detector is isolated behind a service boundary so additional AI modules can be added later.

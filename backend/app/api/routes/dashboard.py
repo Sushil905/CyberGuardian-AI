@@ -23,11 +23,14 @@ def summary(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
         text("""
             SELECT
               (SELECT COUNT(*) FROM logs) AS total_logs,
+              (SELECT COUNT(*) FROM alerts) AS total_alerts,
               (SELECT COUNT(*) FROM threats WHERE is_anomaly = TRUE) AS total_threats,
-              (SELECT COUNT(*) FROM alerts WHERE status = 'open') AS open_alerts,
+              (SELECT COUNT(*) FROM alerts WHERE status IN ('new', 'open')) AS open_alerts,
               (SELECT COUNT(*) FROM alerts a
                 JOIN risk_scores r ON r.id = a.risk_score_id
-                WHERE r.severity = 'critical' AND a.status <> 'resolved') AS critical_alerts
+                WHERE r.severity = 'critical' AND a.status NOT IN ('resolved', 'false_positive')) AS critical_alerts,
+              (SELECT COUNT(*) FROM incidents WHERE status IN ('open', 'investigating')) AS open_incidents,
+              (SELECT COUNT(*) FROM incidents WHERE status = 'resolved') AS resolved_incidents
         """)
     ).mappings().one()
     return DashboardSummary(**row)
@@ -66,7 +69,13 @@ def trends(
         """),
         {"start": start},
     ).mappings().all()
-    return [TrendPoint(**row) for row in rows]
+    by_day = {row["day"]: row for row in rows}
+    points = []
+    for index in range(days):
+        day = utc_today - timedelta(days=days - index - 1)
+        row = by_day.get(day, {"day": day, "logs": 0, "threats": 0, "alerts": 0})
+        points.append(TrendPoint(**row))
+    return points
 
 
 @router.get("/risk-distribution", response_model=RiskDistribution)

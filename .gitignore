@@ -2,5 +2,10 @@
 backend/.env
 **/__pycache__/
 *.py[cod]
+**/.venv/
+**/*.egg-info/
+.DS_Store
 ml/model.pkl
 ml/artifacts/
+.coverage
+.coverage.*

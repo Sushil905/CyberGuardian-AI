@@ -1,9 +1,9 @@
 # Development roadmap
 
-Implementation is delivered in small, reviewable modules. The backend target is Go, the database is MySQL, and the isolated ML utilities use Python.
+Implementation is delivered in small, reviewable modules. The backend uses FastAPI and SQLAlchemy, the database is MySQL, and detection uses scikit-learn.
 
-1. **Authentication** — Go registration/login, JWT, role checks, password hashing, and admin bootstrap.
-2. **Database** — Go persistence layer and schema integration for the existing MySQL schema.
+1. **Authentication** — registration/login, JWT, role checks, password hashing, and admin bootstrap.
+2. **Database** — SQLAlchemy persistence and MySQL schema integration.
 3. **Log Management** — CSV/JSON validation, normalization, upload, search, and detail retrieval.
 4. **Dashboard** — summary, daily trends, and severity analytics endpoints.
 5. **ML Module** — feature review, Isolation Forest training/inference, and API integration boundary.

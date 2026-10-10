@@ -2,67 +2,73 @@
 
 **Behavioral Threat Detection and Intelligent Incident Response Platform**
 
-CyberGuardian AI is a final-year major project for ingesting system and network logs, identifying unusual activity, assigning risk, and helping analysts respond to security incidents.
+CyberGuardian AI ingests system and network logs, detects suspicious behavior, assigns explainable risk scores, and helps security analysts respond to incidents.
 
-> **Project status:** Work in progress. The MySQL schema and initial API/ML scaffolds are in the repository. The backend is being aligned to Go; the Isolation Forest tooling remains in Python.
-
-## Planned capabilities
+## Features
 
 - JWT authentication with Admin and Security Analyst roles
-- CSV and JSON log ingestion, search, and event details
-- Isolation Forest anomaly detection
-- Explainable 0–100 risk scores and Low / Medium / High / Critical severity
-- Alert investigation workflow and response recommendations
-- Dashboard analytics for event volume, threats, alerts, and risk distribution
+- CSV/JSON log upload, parsing, search, and event details
+- Isolation Forest and explainable signal-based threat detection
+- Risk scores from 0–100 with Low, Medium, High, and Critical severity
+- Alert investigation workflow, history, assignment, and recommendations
+- Dashboard counts, daily trends, and risk distribution
+- MySQL persistence through SQLAlchemy and Docker Compose support
 
 ## Technology
 
 | Component | Technology |
 |---|---|
-| Backend API | Go (planned implementation) |
-| Machine learning | Python, scikit-learn, pandas, NumPy |
-| Database | MySQL 8+, managed with MySQL Workbench |
+| API | FastAPI, Python, SQLAlchemy |
+| Database | MySQL 8+ |
+| Detection | scikit-learn, pandas, NumPy |
 | Frontend | React and Tailwind CSS (planned) |
-| Local deployment | Docker (planned) |
+| Deployment | Docker Compose |
 
-## Repository layout
+## Repository structure
 
 ```text
-backend/    API scaffold and configuration
+backend/    FastAPI application, models, APIs, and tests
 database/   MySQL schema and setup notes
 ml/         Isolation Forest training and inference scripts
 docs/       Architecture, API, database, installation, and roadmap
+docker-compose.yml
 ```
 
-## Getting started
+## Quick start
 
-1. Install MySQL 8 or connect to a MySQL server.
-2. Open `database/schema.sql` in MySQL Workbench and execute it.
-3. Review [Installation](docs/installation.md) and [Backend setup](backend/README.md).
-4. Review the project plan in [Development roadmap](docs/roadmap.md).
+1. Copy `.env.example` to `.env` and set local MySQL credentials.
+2. Copy `backend/.env.example` to `backend/.env` and set a random `JWT_SECRET_KEY` of at least 32 bytes.
+3. Start the services with `docker compose up --build`.
+4. Open the API docs at `http://localhost:8000/docs`.
 
-Database credentials and signing keys belong in local environment files. Do not commit `.env` files, passwords, tokens, or real security logs.
+For local Python development or MySQL Workbench setup, see [Installation](docs/installation.md) and [Database setup](database/README.md).
+
+## Tests
+
+From `backend/`, install development dependencies and run the test suite:
+
+```bash
+pip install -e '.[dev]'
+pytest
+```
+
+The API tests use an isolated SQLite database; runtime and deployment use MySQL.
 
 ## Documentation
 
 - [System architecture](docs/architecture.md)
+- [API endpoints](docs/api.md)
 - [Database and ER description](docs/database-er.md)
-- [API outline](docs/api.md)
 - [Installation guide](docs/installation.md)
 - [Development roadmap](docs/roadmap.md)
-- [MySQL Workbench schema setup](database/README.md)
 - [Isolation Forest module](ml/README.md)
 
-## Team workflow
+## Security notes
 
-Use feature branches and pull requests so team members can review changes before they reach `main`. Keep generated model artifacts and real log data out of Git. Add sample data only after removing identifying or sensitive information.
+Do not commit `.env` files, real security logs, passwords, signing keys, or generated model artifacts. Use a dedicated MySQL application account and rotate secrets between environments. The Compose setup binds services to loopback for local development; deploy behind a TLS reverse proxy with production secrets and restricted CORS origins. The Isolation Forest output is an anomaly signal, not a calibrated probability; the risk engine applies explicit factors separately.
 
-## Current scope notes
+## GitHub About
 
-The initial Python API scaffold predates the Go backend decision and is scheduled for migration before backend feature work continues. API routes and database contracts may change as the Go service is implemented. The ML model artifact is generated from training data and is not included in the repository.
+Suggested description: **AI-powered cybersecurity platform for behavioral log analysis, anomaly detection, risk scoring, and incident response.**
 
-## Repository description
-
-Suggested GitHub description: **AI-powered cybersecurity platform for behavioral log analysis, anomaly detection, risk scoring, and incident response.**
-
-Suggested topics: `cybersecurity`, `threat-detection`, `anomaly-detection`, `incident-response`, `golang`, `machine-learning`, `isolation-forest`, `mysql`, `react`, `final-year-project`.
+Suggested topics: `cybersecurity`, `threat-detection`, `anomaly-detection`, `incident-response`, `machine-learning`, `isolation-forest`, `mysql`, `fastapi`, `react`, `final-year-project`.

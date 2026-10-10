@@ -5,16 +5,23 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", env_ignore_empty=True, extra="ignore"
+    )
 
     app_name: str = "CyberGuardian AI API"
     api_v1_prefix: str = "/api/v1"
     database_url: str = (
-        "mysql+pymysql://cyberguardian:change-me@localhost:3306/cyberguardian?charset=utf8mb4"
+        "mysql+pymysql://cyberguardian:replace-with-local-db-password@127.0.0.1:3306/prjects?charset=utf8mb4"
     )
+    redis_url: str | None = None
     jwt_secret_key: SecretStr = SecretStr("")
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 7
+    alert_risk_threshold: int = 60
+    upload_max_bytes: int = 10 * 1024 * 1024
+    upload_max_records: int = 10_000
     cors_origins: list[str] = ["http://localhost:5173"]
     bootstrap_admin_email: EmailStr | None = None
     bootstrap_admin_password: SecretStr | None = None
@@ -26,6 +33,27 @@ class Settings(BaseSettings):
             raise ValueError("access token expiry must be at least one minute")
         return value
 
+    @field_validator("refresh_token_expire_days")
+    @classmethod
+    def validate_refresh_expiry(cls, value: int) -> int:
+        if value < 1:
+            raise ValueError("refresh token expiry must be at least one day")
+        return value
+
+    @field_validator("alert_risk_threshold")
+    @classmethod
+    def validate_alert_threshold(cls, value: int) -> int:
+        if not 0 <= value <= 100:
+            raise ValueError("alert risk threshold must be between 0 and 100")
+        return value
+
+    @field_validator("upload_max_bytes", "upload_max_records")
+    @classmethod
+    def validate_upload_limits(cls, value: int) -> int:
+        if value < 1:
+            raise ValueError("upload limits must be positive")
+        return value
+
     @model_validator(mode="after")
     def validate_security_settings(self):
         secret = self.jwt_secret_key.get_secret_value()
@@ -35,6 +63,11 @@ class Settings(BaseSettings):
             raise ValueError("Set both BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD")
         if self.bootstrap_admin_password and len(self.bootstrap_admin_password.get_secret_value()) < 12:
             raise ValueError("BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters")
+        if (
+            self.bootstrap_admin_password
+            and len(self.bootstrap_admin_password.get_secret_value().encode("utf-8")) > 72
+        ):
+            raise ValueError("BOOTSTRAP_ADMIN_PASSWORD must be at most 72 UTF-8 bytes for bcrypt")
         return self
 
 

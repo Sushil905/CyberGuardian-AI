@@ -12,9 +12,13 @@ class LogResponse(BaseModel):
     source: str | None
     event_time: datetime | None
     ingested_at: datetime
+    created_at: datetime | None = None
     event_type: str | None
     username: str | None
     source_ip: str | None
+    destination_ip: str | None = None
+    destination_port: int | None = None
+    severity: str = "low"
     hostname: str | None
     location: str | None
     raw_event: dict[str, Any]
@@ -30,3 +34,4 @@ class LogPage(BaseModel):
 class UploadResponse(BaseModel):
     filename: str
     accepted: int
+    alerts_created: int = 0

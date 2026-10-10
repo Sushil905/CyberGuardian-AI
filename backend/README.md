@@ -1,34 +1,52 @@
-# CyberGuardian API — Authentication foundation
+# CyberGuardian FastAPI backend
 
-This module implements analyst registration, login, JWT bearer authentication, current-user lookup, role-aware authorization dependencies, and an optional environment-configured admin bootstrap. New public registrations are always Security Analysts; clients cannot assign themselves the Admin role.
+FastAPI service using SQLAlchemy ORM and MySQL. It provides JWT authentication, CSV/JSON log ingestion, Isolation Forest/rule-based detection, risk scoring, alert lifecycle management, and dashboard APIs.
 
-## Run locally
+## Local setup
 
-1. Create a MySQL 8 database and account, then grant the account access to that database.
-2. From `backend/`, create and activate a virtual environment and install the project: `pip install -e .`.
-3. Copy `.env.example` to `.env`; set a unique random `JWT_SECRET_KEY` of at least 32 bytes and the MySQL `DATABASE_URL`.
-4. Optionally set both bootstrap admin variables. The bootstrap account is only created when its email does not already exist.
+1. Create an empty `prjects` database in MySQL Workbench, or run `database/schema.sql` to create the full schema.
+2. From `backend/`, create a virtual environment and install dependencies:
+
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate
+   pip install -e '.[dev]'
+   ```
+
+3. Copy `.env.example` to `.env`; set `DATABASE_URL` and a random `JWT_SECRET_KEY` of at least 32 bytes.
+4. For an empty database, run `alembic upgrade head`. After creating all tables from `database/schema.sql`, run `alembic stamp 0003_refresh_sessions` instead.
 5. Start the API with `uvicorn app.main:app --reload`.
-6. Open `/docs` for the interactive API reference.
+6. Visit `http://localhost:8000/docs` for Swagger/OpenAPI.
 
-Create the schema by running `database/schema.sql` in MySQL Workbench before starting the API. Use versioned migrations before changing schema in shared or production environments.
+## Environment configuration
 
-## Authentication endpoints
+- `DATABASE_URL`: SQLAlchemy MySQL URL, e.g. `mysql+pymysql://user:password@localhost:3306/prjects?charset=utf8mb4`.
+- `JWT_SECRET_KEY`: private signing secret, at least 32 bytes.
+- `ACCESS_TOKEN_EXPIRE_MINUTES`: access-token lifetime.
+- `REFRESH_TOKEN_EXPIRE_DAYS`: rotating refresh-token lifetime; only token hashes are persisted.
+- `ALERT_RISK_THRESHOLD`: score at which detection creates an alert (0–100).
+- `UPLOAD_MAX_BYTES`, `UPLOAD_MAX_RECORDS`: ingestion bounds.
+- `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`: optional initial Admin, set together.
 
-- `POST /api/v1/auth/register` — register a Security Analyst; returns the created user without credentials.
-- `POST /api/v1/auth/login` — accepts email/password; returns an access token and user profile.
-- `GET /api/v1/auth/me` — returns the authenticated user's profile. Send `Authorization: Bearer <token>`.
-- `POST /api/v1/logs/upload` — authenticated CSV or JSON log ingestion (10 MiB and 10,000 records per upload).
-- `GET /api/v1/logs` — paginated log search by event type, username, IP, source, and time range.
-- `GET /api/v1/logs/{log_id}` — retrieve a stored log and its original event payload.
-- `GET /api/v1/dashboard/summary` — counts for logs, detected threats, open alerts, and critical unresolved alerts.
-- `GET /api/v1/dashboard/trends?days=7` — daily counts for logs, threats, and alerts (1–90 days).
-- `GET /api/v1/dashboard/risk-distribution` — counts grouped by severity.
+Never use the MySQL root account from the API. Rotate credentials and signing secrets between environments.
 
-The Isolation Forest training and inference scripts are in the repository-level `ml/` directory. See `ml/README.md` for training and prediction commands. Training creates a local `ml/model.pkl` artifact, which is excluded from source control.
+## Main endpoints
 
-Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (30 by default). Passwords are stored as Argon2 hashes. The `require_roles(...)` dependency in `app/api/dependencies.py` is ready for Admin-only routes in later modules.
+- Authentication: `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/profile`.
+- Logs: `POST /api/v1/logs/upload`, `GET /api/v1/logs`, `GET /api/v1/logs/{log_id}`.
+- Detection: `POST /api/v1/detections`, `GET /api/v1/threats`, `GET /api/v1/threats/{threat_id}`.
+- Risk: `GET /api/v1/risk-scores`, `GET /api/v1/risk-scores/{risk_score_id}`.
+- Alerts: `GET /api/v1/alerts`, `GET /api/v1/alerts/{alert_id}`, `PATCH /api/v1/alerts/{alert_id}`, alert history, and recommendation completion.
+- SOC events: `POST /api/v1/logs`, `GET /api/v1/logs/events` with validated IPv4/IPv6 addresses and severity filters.
+- Incidents: `POST /api/v1/incidents`, `GET /api/v1/incidents`, `GET /api/v1/incidents/{incident_id}`, `PATCH /api/v1/incidents/{incident_id}`.
+- Dashboard: `GET /api/v1/dashboard/summary`, `/trends`, `/risk-distribution`.
 
-## Current scope
+`REDIS_URL` is optional. To enable Redis, set `REDIS_URL=redis://redis:6379/0` in the root `.env` and run `docker compose --profile cache up --build`; the API stays available if Redis is unavailable.
 
-The authentication module intentionally does not add account recovery, refresh tokens, rate limiting, email verification, or a user management API; those need explicit product policies and can be added in integration work. Registration is open and grants analyst role. For a closed deployment, disable the registration route before exposing the API publicly.
+Successful API responses use `{ "success": true, "message": "Operation completed", "data": ... }`. Errors use `{ "success": false, "message": ..., "errors": [...] }`; request IDs are returned in `X-Request-ID`.
+
+## Tests
+
+Run `pytest` from this directory. Tests use an isolated in-memory SQLite database and do not need MySQL. Install dev dependencies with `pip install -e '.[dev]'` to report coverage using `pytest --cov=app --cov-report=term-missing`.
+
+Schema changes are tracked with Alembic migrations in `migrations/`. Back up the database before applying production migrations.

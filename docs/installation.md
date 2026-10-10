@@ -2,23 +2,37 @@
 
 ## Prerequisites
 
-- Go (for the API; implementation is in progress)
-- Python 3.11+ for the separate ML scripts
+- Python 3.11+ for the API and ML scripts
 - MySQL 8+ and MySQL Workbench
 - Node.js LTS when the React frontend is added
 
 ## MySQL setup
 
 1. Start or connect to a MySQL 8 server.
-2. Open `database/schema.sql` in MySQL Workbench and run it.
-3. Create an application user and grant it privileges on the `cyberguardian` database.
-4. Set `DATABASE_URL` in the API environment to `mysql://...` according to the Go service's configuration when it is added. URL-encode special characters in credentials.
+2. Either create an empty `prjects` database, or open `database/schema.sql` in MySQL Workbench and run the full schema. If you run the full script, stamp it at `0003_refresh_sessions`; for an empty schema, use `alembic upgrade head`. Existing databases at an earlier revision should run `alembic upgrade head`.
+3. Create an application user and grant it privileges on the `prjects` database.
+4. Set `DATABASE_URL` in `backend/.env` to a SQLAlchemy MySQL URL. URL-encode special characters in credentials.
 
 Do not use root credentials in the API. Keep `.env` local; `.env.example` contains placeholders only.
 
-## API status
+## Run the API locally
 
-The API scaffold in `backend/` is currently being migrated from Python to Go. A final Go run/build command and environment variable list will be documented when that migration is in place. Until then, see `backend/README.md` for the current scaffold notes.
+From the repository root, create the backend environment file, configure the MySQL connection and a random JWT secret, then run:
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate
+pip install -e '.[dev]'
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+OpenAPI documentation is served at `http://localhost:8000/docs`.
+
+## Run with Docker
+
+Copy the root `.env.example` to `.env` and `backend/.env.example` to `backend/.env`, update credentials and secrets, then run `docker compose up --build`. The API applies pending Alembic migrations after MySQL is ready.
 
 ## ML scripts
 

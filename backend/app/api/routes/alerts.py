@@ -1,0 +1,187 @@
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.api.dependencies import get_current_user
+from app.db import get_db
+from app.models.security import (
+    Alert,
+    AlertHistory,
+    AlertStatus,
+    Recommendation,
+    RiskScore,
+    Severity,
+)
+from app.models.user import User
+from app.schemas.security import (
+    AlertHistoryResponse,
+    AlertPage,
+    AlertResponse,
+    AlertUpdateRequest,
+    RecommendationResponse,
+    RecommendationUpdateRequest,
+)
+
+router = APIRouter(prefix="/alerts", tags=["Alert Management"])
+
+
+def _alert_response(
+    alert: Alert,
+    risk_score: RiskScore,
+    history: list[AlertHistory] | None = None,
+    recommendations: list[Recommendation] | None = None,
+) -> AlertResponse:
+    return AlertResponse(
+        id=alert.id,
+        threat_id=alert.threat_id,
+        risk_score_id=alert.risk_score_id,
+        title=alert.title,
+        description=alert.description,
+        severity=alert.severity,
+        status=alert.status,
+        assigned_to=alert.assigned_to,
+        created_at=alert.created_at,
+        updated_at=alert.updated_at,
+        resolved_at=alert.resolved_at,
+        risk_score=risk_score,
+        history=[AlertHistoryResponse.model_validate(row) for row in history or []],
+        recommendations=[RecommendationResponse.model_validate(row) for row in recommendations or []],
+    )
+
+
+@router.get("", response_model=AlertPage)
+def list_alerts(
+    status_filter: AlertStatus | None = Query(default=None, alias="status"),
+    severity: Severity | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    filters = []
+    if status_filter:
+        filters.append(Alert.status == status_filter)
+    if severity:
+        filters.append(Alert.severity == severity)
+    total = db.scalar(
+        select(func.count()).select_from(Alert).join(RiskScore, Alert.risk_score_id == RiskScore.id).where(*filters)
+    ) or 0
+    rows = db.execute(
+        select(Alert, RiskScore)
+        .join(RiskScore, Alert.risk_score_id == RiskScore.id)
+        .where(*filters)
+        .order_by(Alert.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    return AlertPage(
+        items=[_alert_response(alert, score) for alert, score in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/{alert_id}", response_model=AlertResponse)
+def get_alert(alert_id: str, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    row = db.execute(
+        select(Alert, RiskScore)
+        .join(RiskScore, Alert.risk_score_id == RiskScore.id)
+        .where(Alert.id == alert_id)
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    alert, risk_score = row
+    history = db.scalars(
+        select(AlertHistory).where(AlertHistory.alert_id == alert_id).order_by(AlertHistory.created_at)
+    ).all()
+    recommendations = db.scalars(
+        select(Recommendation).where(Recommendation.alert_id == alert_id).order_by(Recommendation.created_at)
+    ).all()
+    return _alert_response(alert, risk_score, history, recommendations)
+
+
+@router.patch("/{alert_id}", response_model=AlertResponse)
+def update_alert(
+    alert_id: str,
+    payload: AlertUpdateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    alert = db.get(Alert, alert_id)
+    if alert is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    changed = False
+    old_status = alert.status
+    if "status" in payload.model_fields_set and payload.status is not None:
+        if payload.status != alert.status:
+            alert.status = payload.status
+            alert.resolved_at = (
+                datetime.now(UTC)
+                if payload.status in {AlertStatus.RESOLVED, AlertStatus.FALSE_POSITIVE}
+                else None
+            )
+            changed = True
+    if "assigned_to" in payload.model_fields_set:
+        if payload.assigned_to is not None:
+            assignee = db.get(User, payload.assigned_to)
+            if assignee is None or not assignee.is_active:
+                raise HTTPException(status_code=422, detail="Assignee must be an active user")
+        if payload.assigned_to != alert.assigned_to:
+            alert.assigned_to = payload.assigned_to
+            changed = True
+    if not changed:
+        raise HTTPException(status_code=422, detail="No alert changes supplied")
+    history_note = payload.note
+    if history_note is None and "assigned_to" in payload.model_fields_set:
+        history_note = "Alert assignment changed."
+    db.add(
+        AlertHistory(
+            alert_id=alert.id,
+            changed_by=user.id,
+            old_status=old_status,
+            new_status=alert.status,
+            note=history_note,
+        )
+    )
+    db.commit()
+    return get_alert(alert_id, db, user)
+
+
+@router.get("/{alert_id}/history", response_model=list[AlertHistoryResponse])
+def get_alert_history(
+    alert_id: str, db: Session = Depends(get_db), _: User = Depends(get_current_user)
+):
+    if db.get(Alert, alert_id) is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    return db.scalars(
+        select(AlertHistory).where(AlertHistory.alert_id == alert_id).order_by(AlertHistory.created_at)
+    ).all()
+
+
+@router.patch(
+    "/{alert_id}/recommendations/{recommendation_id}", response_model=RecommendationResponse
+)
+def update_recommendation(
+    alert_id: str,
+    recommendation_id: str,
+    payload: RecommendationUpdateRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    if db.get(Alert, alert_id) is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    recommendation = db.scalar(
+        select(Recommendation).where(
+            Recommendation.id == recommendation_id,
+            Recommendation.alert_id == alert_id,
+        )
+    )
+    if recommendation is None:
+        raise HTTPException(status_code=404, detail="Recommendation not found")
+    recommendation.completed_at = datetime.now(UTC) if payload.completed else None
+    db.commit()
+    db.refresh(recommendation)
+    return recommendation
