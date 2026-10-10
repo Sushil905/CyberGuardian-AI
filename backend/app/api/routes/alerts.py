@@ -1,10 +1,11 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import IPvAnyAddress
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.dependencies import get_current_user
+from app.api.dependencies import require_roles
 from app.db import get_db
 from app.models.security import (
     Alert,
@@ -14,7 +15,7 @@ from app.models.security import (
     RiskScore,
     Severity,
 )
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.schemas.security import (
     AlertHistoryResponse,
     AlertPage,
@@ -23,8 +24,14 @@ from app.schemas.security import (
     RecommendationResponse,
     RecommendationUpdateRequest,
 )
+from app.services.alert_service import (
+    AlertNotFoundError,
+    AlertService,
+    InvalidAlertStatusTransition,
+)
 
 router = APIRouter(prefix="/alerts", tags=["Alert Management"])
+analyst_or_admin = require_roles(UserRole.ADMIN, UserRole.SECURITY_ANALYST)
 
 
 def _alert_response(
@@ -64,16 +71,32 @@ def _alert_response(
 def list_alerts(
     status_filter: AlertStatus | None = Query(default=None, alias="status"),
     severity: Severity | None = None,
+    assigned_to: str | None = Query(default=None, min_length=1, max_length=36),
+    unassigned: bool = False,
+    detection_rule: str | None = Query(default=None, min_length=1, max_length=100),
+    source_ip: IPvAnyAddress | None = None,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(analyst_or_admin),
 ):
+    if assigned_to is not None and unassigned:
+        raise HTTPException(
+            status_code=422, detail="assigned_to and unassigned cannot be used together"
+        )
     filters = []
     if status_filter:
         filters.append(Alert.status == status_filter)
     if severity:
         filters.append(Alert.severity == severity)
+    if assigned_to is not None:
+        filters.append(Alert.assigned_to == assigned_to)
+    elif unassigned:
+        filters.append(Alert.assigned_to.is_(None))
+    if detection_rule:
+        filters.append(Alert.detection_rule == detection_rule)
+    if source_ip:
+        filters.append(Alert.source_ip == str(source_ip))
     total = (
         db.scalar(
             select(func.count())
@@ -88,7 +111,7 @@ def list_alerts(
         .options(selectinload(Alert.related_logs))
         .join(RiskScore, Alert.risk_score_id == RiskScore.id)
         .where(*filters)
-        .order_by(Alert.created_at.desc())
+        .order_by(Alert.created_at.desc(), Alert.id.desc())
         .offset(offset)
         .limit(limit)
     ).all()
@@ -101,7 +124,7 @@ def list_alerts(
 
 
 @router.get("/{alert_id}", response_model=AlertResponse)
-def get_alert(alert_id: str, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def get_alert(alert_id: str, db: Session = Depends(get_db), _: User = Depends(analyst_or_admin)):
     row = db.execute(
         select(Alert, RiskScore)
         .options(selectinload(Alert.related_logs))
@@ -129,51 +152,58 @@ def update_alert(
     alert_id: str,
     payload: AlertUpdateRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(analyst_or_admin),
 ):
     alert = db.get(Alert, alert_id)
     if alert is None:
         raise HTTPException(status_code=404, detail="Alert not found")
-    changed = False
     old_status = alert.status
-    if "status" in payload.model_fields_set and payload.status is not None:
-        if payload.status != alert.status:
-            alert.status = payload.status
-            alert.resolved_at = (
-                datetime.now(UTC)
-                if payload.status in {AlertStatus.RESOLVED, AlertStatus.FALSE_POSITIVE}
-                else None
-            )
-            changed = True
+    old_assignee_id = alert.assigned_to
+    status_changed = payload.status is not None and payload.status != old_status
+    assignment_requested = "assigned_to" in payload.model_fields_set
+    assignment_changed = assignment_requested and payload.assigned_to != old_assignee_id
     if "assigned_to" in payload.model_fields_set:
         if payload.assigned_to is not None:
             assignee = db.get(User, payload.assigned_to)
             if assignee is None or not assignee.is_active:
                 raise HTTPException(status_code=422, detail="Assignee must be an active user")
-        if payload.assigned_to != alert.assigned_to:
-            alert.assigned_to = payload.assigned_to
-            changed = True
-    if not changed:
+    if not status_changed and not assignment_changed:
         raise HTTPException(status_code=422, detail="No alert changes supplied")
-    history_note = payload.note
-    if history_note is None and "assigned_to" in payload.model_fields_set:
-        history_note = "Alert assignment changed."
-    db.add(
-        AlertHistory(
-            alert_id=alert.id,
-            changed_by=user.id,
-            old_status=old_status,
-            new_status=alert.status,
-            note=history_note,
+    history_note = (payload.note or "").strip() or None
+    if assignment_changed:
+        assignment_summary = (
+            f"Assignee changed from {old_assignee_id or 'unassigned'} to "
+            f"{payload.assigned_to or 'unassigned'}."
         )
-    )
+        history_note = (
+            f"{history_note} {assignment_summary}" if history_note else assignment_summary
+        )
+    if status_changed:
+        try:
+            AlertService(db).transition_status(alert.id, payload.status, user.id, history_note)
+        except AlertNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Alert not found") from exc
+        except InvalidAlertStatusTransition as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if assignment_changed:
+        alert.assigned_to = payload.assigned_to
+        if not status_changed:
+            db.add(
+                AlertHistory(
+                    alert_id=alert.id,
+                    changed_by=user.id,
+                    old_status=old_status,
+                    new_status=old_status,
+                    note=history_note,
+                )
+            )
     db.commit()
     return get_alert(alert_id, db, user)
 
 
 @router.get("/{alert_id}/history", response_model=list[AlertHistoryResponse])
 def get_alert_history(
-    alert_id: str, db: Session = Depends(get_db), _: User = Depends(get_current_user)
+    alert_id: str, db: Session = Depends(get_db), _: User = Depends(analyst_or_admin)
 ):
     if db.get(Alert, alert_id) is None:
         raise HTTPException(status_code=404, detail="Alert not found")
@@ -192,7 +222,7 @@ def update_recommendation(
     recommendation_id: str,
     payload: RecommendationUpdateRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(analyst_or_admin),
 ):
     if db.get(Alert, alert_id) is None:
         raise HTTPException(status_code=404, detail="Alert not found")

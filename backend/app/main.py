@@ -1,33 +1,36 @@
-from contextlib import asynccontextmanager
-import logging
 import json
-from time import perf_counter
+import logging
 import uuid
+from contextlib import asynccontextmanager
+from time import perf_counter
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.openapi.utils import get_openapi
-from starlette.exceptions import HTTPException as StarletteHTTPException
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select, text
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
 try:
     from redis.asyncio import Redis
 except ImportError:  # Redis support remains optional for local and single-container runs.
     Redis = None
 
+import app.models  # Import all models so migration tooling can inspect complete metadata.
+from app.api.routes.ai_analysis import router as ai_analysis_router
+from app.api.routes.alerts import router as alerts_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.dashboard import router as dashboard_router
 from app.api.routes.detection import router as rule_detection_router
-from app.api.routes.logs import router as logs_router
 from app.api.routes.incidents import router as incidents_router
-from app.api.routes.alerts import router as alerts_router
+from app.api.routes.logs import router as logs_router
+from app.api.routes.threats import risk_router, threat_router
+from app.api.routes.threats import router as detections_router
 from app.api.routes.users import router as users_router
-from app.api.routes.threats import risk_router, router as detections_router, threat_router
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db import SessionLocal, engine
-import app.models  # Import all models so migration tooling can inspect complete metadata.
 from app.models import User, UserRole
 
 logger = logging.getLogger("cyberguardian.requests")
@@ -149,7 +152,11 @@ async def http_exception_handler(_request: Request, exc: StarletteHTTPException)
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(_request: Request, exc: RequestValidationError):
     errors = [
-        {"location": error.get("loc", []), "message": error.get("msg", "Invalid value"), "code": error.get("type")}
+        {
+            "location": error.get("loc", []),
+            "message": error.get("msg", "Invalid value"),
+            "code": error.get("type"),
+        }
         for error in exc.errors()
     ]
     return JSONResponse(
@@ -160,7 +167,11 @@ async def validation_exception_handler(_request: Request, exc: RequestValidation
 
 @app.exception_handler(Exception)
 async def unexpected_exception_handler(request: Request, exc: Exception):
-    logger.exception("Unhandled application error request_id=%s", getattr(request.state, "request_id", "unknown"), exc_info=exc)
+    logger.exception(
+        "Unhandled application error request_id=%s",
+        getattr(request.state, "request_id", "unknown"),
+        exc_info=exc,
+    )
     return JSONResponse(
         status_code=500,
         content={"success": False, "message": "Internal server error", "errors": []},
@@ -188,6 +199,7 @@ app.include_router(detections_router, prefix=settings.api_v1_prefix)
 app.include_router(threat_router, prefix=settings.api_v1_prefix)
 app.include_router(risk_router, prefix=settings.api_v1_prefix)
 app.include_router(alerts_router, prefix=settings.api_v1_prefix)
+app.include_router(ai_analysis_router, prefix=settings.api_v1_prefix)
 app.include_router(incidents_router, prefix=settings.api_v1_prefix)
 
 

@@ -62,6 +62,7 @@ The API tests use an isolated SQLite database; runtime and deployment use MySQL.
 - [Installation guide](docs/installation.md)
 - [Development roadmap](docs/roadmap.md)
 - [Isolation Forest module](ml/README.md)
+- [AI Threat Analyzer and Ollama setup](docs/ai-threat-analyzer.md)
 
 ## Security notes
 

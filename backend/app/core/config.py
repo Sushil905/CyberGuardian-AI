@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     suspicious_login_window_minutes: int = 10
     suspicious_login_threshold: int = 3
     detection_context_max_logs: int = 1000
+    ai_provider: str = "ollama"
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = ""
+    ai_request_timeout_seconds: float = 30.0
+    ai_output_tokens: int = 1024
     cors_origins: list[str] = ["http://localhost:5173"]
     bootstrap_admin_email: EmailStr | None = None
     bootstrap_admin_password: SecretStr | None = None
@@ -104,6 +109,41 @@ class Settings(BaseSettings):
     def validate_detection_context_limit(cls, value: int) -> int:
         if not 100 <= value <= 10_000:
             raise ValueError("DETECTION_CONTEXT_MAX_LOGS must be between 100 and 10000")
+        return value
+
+    @field_validator("ai_provider")
+    @classmethod
+    def validate_ai_provider(cls, value: str) -> str:
+        provider = value.strip().lower()
+        if provider not in {"ollama"}:
+            raise ValueError("AI_PROVIDER currently supports only 'ollama'")
+        return provider
+
+    @field_validator("ollama_base_url")
+    @classmethod
+    def validate_ollama_base_url(cls, value: str) -> str:
+        url = value.strip().rstrip("/")
+        if not url.startswith(("http://", "https://")):
+            raise ValueError("OLLAMA_BASE_URL must be an http or https URL")
+        return url
+
+    @field_validator("ollama_model")
+    @classmethod
+    def normalize_ollama_model(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("ai_request_timeout_seconds")
+    @classmethod
+    def validate_ai_request_timeout(cls, value: float) -> float:
+        if not 1 <= value <= 120:
+            raise ValueError("AI_REQUEST_TIMEOUT_SECONDS must be between 1 and 120")
+        return value
+
+    @field_validator("ai_output_tokens")
+    @classmethod
+    def validate_ai_output_tokens(cls, value: int) -> int:
+        if not 128 <= value <= 2048:
+            raise ValueError("AI_OUTPUT_TOKENS must be between 128 and 2048")
         return value
 
     @model_validator(mode="after")

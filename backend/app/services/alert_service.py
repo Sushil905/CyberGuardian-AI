@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping, Set
 from datetime import UTC, datetime
 
 from sqlalchemy import func, insert, select
@@ -22,6 +23,33 @@ from app.models.security import (
 
 class AlertPersistenceError(RuntimeError):
     """Rule findings could not be saved as alerts."""
+
+
+class AlertNotFoundError(LookupError):
+    """An alert requested for workflow management does not exist."""
+
+
+class InvalidAlertStatusTransition(ValueError):
+    """The requested alert status transition is not permitted."""
+
+    def __init__(self, current: AlertStatus, requested: AlertStatus | str):
+        self.current = current
+        self.requested = requested
+        requested_value = requested.value if isinstance(requested, AlertStatus) else str(requested)
+        super().__init__(f"Cannot transition alert from {current.value} to {requested_value}")
+
+
+# `open` remains a supported persisted status for compatibility with alerts created by
+# earlier detection flows. It follows the same initial triage choices as `new`.
+ALERT_STATUS_TRANSITIONS = {
+    AlertStatus.NEW: frozenset({AlertStatus.INVESTIGATING, AlertStatus.FALSE_POSITIVE}),
+    AlertStatus.OPEN: frozenset({AlertStatus.INVESTIGATING, AlertStatus.FALSE_POSITIVE}),
+    AlertStatus.INVESTIGATING: frozenset(
+        {AlertStatus.RESOLVED, AlertStatus.FALSE_POSITIVE, AlertStatus.NEW}
+    ),
+    AlertStatus.RESOLVED: frozenset({AlertStatus.INVESTIGATING}),
+    AlertStatus.FALSE_POSITIVE: frozenset({AlertStatus.INVESTIGATING}),
+}
 
 
 _SCORES = {
@@ -51,8 +79,52 @@ def _utc_naive(value: datetime) -> datetime:
 class AlertService:
     """Correlates rule findings to existing alerts and links supporting logs."""
 
-    def __init__(self, db: Session):
+    def __init__(
+        self,
+        db: Session,
+        status_transitions: Mapping[AlertStatus, Set[AlertStatus]] | None = None,
+    ):
         self.db = db
+        self.status_transitions = (
+            ALERT_STATUS_TRANSITIONS if status_transitions is None else status_transitions
+        )
+
+    def transition_status(
+        self,
+        alert_id: str,
+        new_status: AlertStatus,
+        acting_user_id: str,
+        note: str | None = None,
+    ) -> Alert:
+        """Apply an allowed status transition and stage its audit-history row."""
+        alert = self.db.get(Alert, alert_id)
+        if alert is None:
+            raise AlertNotFoundError("Alert not found")
+        if not isinstance(new_status, AlertStatus):
+            try:
+                new_status = AlertStatus(new_status)
+            except (TypeError, ValueError):
+                raise InvalidAlertStatusTransition(alert.status, new_status) from None
+        if new_status not in self.status_transitions.get(alert.status, frozenset()):
+            raise InvalidAlertStatusTransition(alert.status, new_status)
+
+        old_status = alert.status
+        alert.status = new_status
+        alert.resolved_at = (
+            datetime.now(UTC)
+            if new_status in {AlertStatus.RESOLVED, AlertStatus.FALSE_POSITIVE}
+            else None
+        )
+        self.db.add(
+            AlertHistory(
+                alert_id=alert.id,
+                changed_by=acting_user_id,
+                old_status=old_status,
+                new_status=new_status,
+                note=note,
+            )
+        )
+        return alert
 
     def persist(self, finding: DetectionFinding, trigger: Log) -> Alert:
         key = _correlation_key(finding)

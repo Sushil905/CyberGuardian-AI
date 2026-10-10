@@ -32,6 +32,7 @@ FastAPI service using SQLAlchemy ORM and MySQL. It provides JWT authentication, 
 - `PORT_SCAN_WINDOW_MINUTES` and `PORT_SCAN_THRESHOLD`: default 5 minutes and more than 20 unique destination ports.
 - `SUSPICIOUS_LOGIN_WINDOW_MINUTES` and `SUSPICIOUS_LOGIN_THRESHOLD`: default 10 minutes and at least 3 failures before a successful login.
 - `DETECTION_CONTEXT_MAX_LOGS`: maximum source-IP records loaded for an individual detection window (default 1000).
+- `AI_PROVIDER`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `AI_REQUEST_TIMEOUT_SECONDS`: local Ollama analysis provider configuration. `OLLAMA_MODEL` must identify a model installed separately with Ollama.
 - `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`: optional initial Admin, set together.
 
 Never use the MySQL root account from the API. Rotate credentials and signing secrets between environments.
@@ -44,6 +45,7 @@ Never use the MySQL root account from the API. Rotate credentials and signing se
 - Rule-based detection: `GET /api/v1/detection/rules`, `GET /api/v1/detection/status`, and analyst/admin-only `POST /api/v1/detection/run` (maximum 500 candidates in a 24 hour interval).
 - Risk: `GET /api/v1/risk-scores`, `GET /api/v1/risk-scores/{risk_score_id}`.
 - Alerts: `GET /api/v1/alerts`, `GET /api/v1/alerts/{alert_id}`, `PATCH /api/v1/alerts/{alert_id}`, alert history, and recommendation completion.
+- AI analysis: analyst/admin-only `POST /api/v1/ai/analyze/{alert_id}`. See [AI Threat Analyzer setup and limitations](../docs/ai-threat-analyzer.md).
 - SOC events: `POST /api/v1/logs`, `GET /api/v1/logs/events` with validated IPv4/IPv6 addresses and severity filters.
 - Incidents: `POST /api/v1/incidents`, `GET /api/v1/incidents`, `GET /api/v1/incidents/{incident_id}`, `PATCH /api/v1/incidents/{incident_id}`.
 - Dashboard: `GET /api/v1/dashboard/summary`, `/trends`, `/risk-distribution`.

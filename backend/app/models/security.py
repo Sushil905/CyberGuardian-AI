@@ -4,15 +4,15 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
-    DateTime,
+    JSON,
     CheckConstraint,
     Column,
+    DateTime,
     Enum,
     Float,
     ForeignKey,
     Index,
     Integer,
-    JSON,
     String,
     Table,
     Text,
@@ -25,6 +25,7 @@ from app.db import Base
 
 if TYPE_CHECKING:
     from app.models.log import Log
+    from app.models.user import User
 
 
 alert_logs = Table(
@@ -36,14 +37,14 @@ alert_logs = Table(
 )
 
 
-class Severity(str, enum.Enum):
+class Severity(str, enum.Enum):  # noqa: UP042 - retain existing enum representation for DB/API compatibility
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
     CRITICAL = "critical"
 
 
-class AlertStatus(str, enum.Enum):
+class AlertStatus(str, enum.Enum):  # noqa: UP042 - retain existing persisted status enum representation
     NEW = "new"
     OPEN = "open"
     INVESTIGATING = "investigating"
@@ -199,6 +200,27 @@ class AlertHistory(Base):
     alert: Mapped[Alert] = relationship(back_populates="history")
 
 
+class AIAnalysisHistory(Base):
+    __tablename__ = "ai_analysis_history"
+    __table_args__ = (
+        Index("ix_ai_analysis_history_alert_created", "alert_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    alert_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("alerts.id", ondelete="CASCADE"), nullable=False
+    )
+    requested_by: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    analysis_result: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    model_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class Recommendation(Base):
     __tablename__ = "recommendations"
     __table_args__ = (Index("ix_recommendations_alert", "alert_id"),)
@@ -216,7 +238,7 @@ class Recommendation(Base):
     alert: Mapped[Alert] = relationship(back_populates="recommendations")
 
 
-class IncidentStatus(str, enum.Enum):
+class IncidentStatus(str, enum.Enum):  # noqa: UP042 - preserve existing status enum compatibility
     OPEN = "open"
     INVESTIGATING = "investigating"
     RESOLVED = "resolved"

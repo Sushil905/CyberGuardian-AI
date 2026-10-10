@@ -45,6 +45,8 @@ class DetectionRunResponse(BaseModel):
 
 
 class AlertUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     status: AlertStatus | None = None
     assigned_to: str | None = None
     note: str | None = Field(default=None, max_length=2000)
