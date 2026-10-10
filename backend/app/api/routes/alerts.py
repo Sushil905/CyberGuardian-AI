@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.api.dependencies import get_current_user
 from app.db import get_db
@@ -47,7 +47,16 @@ def _alert_response(
         resolved_at=alert.resolved_at,
         risk_score=risk_score,
         history=[AlertHistoryResponse.model_validate(row) for row in history or []],
-        recommendations=[RecommendationResponse.model_validate(row) for row in recommendations or []],
+        recommendations=[
+            RecommendationResponse.model_validate(row) for row in recommendations or []
+        ],
+        detection_rule=alert.detection_rule,
+        source_ip=alert.source_ip,
+        first_seen=alert.first_seen,
+        last_seen=alert.last_seen,
+        occurrence_count=alert.occurrence_count,
+        evidence=alert.evidence,
+        related_log_ids=[log.id for log in alert.related_logs],
     )
 
 
@@ -65,11 +74,18 @@ def list_alerts(
         filters.append(Alert.status == status_filter)
     if severity:
         filters.append(Alert.severity == severity)
-    total = db.scalar(
-        select(func.count()).select_from(Alert).join(RiskScore, Alert.risk_score_id == RiskScore.id).where(*filters)
-    ) or 0
+    total = (
+        db.scalar(
+            select(func.count())
+            .select_from(Alert)
+            .join(RiskScore, Alert.risk_score_id == RiskScore.id)
+            .where(*filters)
+        )
+        or 0
+    )
     rows = db.execute(
         select(Alert, RiskScore)
+        .options(selectinload(Alert.related_logs))
         .join(RiskScore, Alert.risk_score_id == RiskScore.id)
         .where(*filters)
         .order_by(Alert.created_at.desc())
@@ -88,6 +104,7 @@ def list_alerts(
 def get_alert(alert_id: str, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     row = db.execute(
         select(Alert, RiskScore)
+        .options(selectinload(Alert.related_logs))
         .join(RiskScore, Alert.risk_score_id == RiskScore.id)
         .where(Alert.id == alert_id)
     ).first()
@@ -95,10 +112,14 @@ def get_alert(alert_id: str, db: Session = Depends(get_db), _: User = Depends(ge
         raise HTTPException(status_code=404, detail="Alert not found")
     alert, risk_score = row
     history = db.scalars(
-        select(AlertHistory).where(AlertHistory.alert_id == alert_id).order_by(AlertHistory.created_at)
+        select(AlertHistory)
+        .where(AlertHistory.alert_id == alert_id)
+        .order_by(AlertHistory.created_at)
     ).all()
     recommendations = db.scalars(
-        select(Recommendation).where(Recommendation.alert_id == alert_id).order_by(Recommendation.created_at)
+        select(Recommendation)
+        .where(Recommendation.alert_id == alert_id)
+        .order_by(Recommendation.created_at)
     ).all()
     return _alert_response(alert, risk_score, history, recommendations)
 
@@ -157,7 +178,9 @@ def get_alert_history(
     if db.get(Alert, alert_id) is None:
         raise HTTPException(status_code=404, detail="Alert not found")
     return db.scalars(
-        select(AlertHistory).where(AlertHistory.alert_id == alert_id).order_by(AlertHistory.created_at)
+        select(AlertHistory)
+        .where(AlertHistory.alert_id == alert_id)
+        .order_by(AlertHistory.created_at)
     ).all()
 
 

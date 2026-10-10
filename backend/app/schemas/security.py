@@ -92,6 +92,13 @@ class AlertResponse(BaseModel):
     risk_score: RiskScoreResponse
     history: list[AlertHistoryResponse] = Field(default_factory=list)
     recommendations: list[RecommendationResponse] = Field(default_factory=list)
+    detection_rule: str | None = None
+    source_ip: str | None = None
+    first_seen: datetime | None = None
+    last_seen: datetime | None = None
+    occurrence_count: int = 1
+    evidence: dict[str, Any] | None = None
+    related_log_ids: list[str] = Field(default_factory=list)
 
 
 class AlertPage(BaseModel):

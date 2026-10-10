@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS logs (
   KEY ix_logs_event_type (event_type),
   KEY ix_logs_username (username),
   KEY ix_logs_source_ip (source_ip),
+  KEY ix_logs_source_event_time (source_ip, event_time),
   KEY ix_logs_destination_ip (destination_ip),
   KEY ix_logs_created_at (created_at),
   KEY ix_logs_severity (severity),
@@ -126,9 +127,18 @@ CREATE TABLE IF NOT EXISTS alerts (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   resolved_at DATETIME NULL,
+  detection_rule VARCHAR(100) NULL,
+  source_ip VARCHAR(45) NULL,
+  first_seen DATETIME NULL,
+  last_seen DATETIME NULL,
+  occurrence_count INT NOT NULL DEFAULT 1,
+  correlation_key VARCHAR(64) NULL,
+  evidence JSON NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_alerts_risk_score_id (risk_score_id),
+  UNIQUE KEY uq_alerts_correlation_key (correlation_key),
   KEY ix_alerts_status_created (status, created_at),
+  KEY ix_alerts_detection_rule_last_seen (detection_rule, last_seen),
   KEY ix_alerts_assigned_to (assigned_to),
   KEY ix_alerts_threat_id (threat_id),
   CONSTRAINT fk_alerts_threat FOREIGN KEY (threat_id)
@@ -137,6 +147,17 @@ CREATE TABLE IF NOT EXISTS alerts (
     REFERENCES risk_scores (id) ON DELETE CASCADE,
   CONSTRAINT fk_alerts_assignee FOREIGN KEY (assigned_to)
     REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS alert_logs (
+  alert_id VARCHAR(36) NOT NULL,
+  log_id VARCHAR(36) NOT NULL,
+  PRIMARY KEY (alert_id, log_id),
+  KEY ix_alert_logs_log_id (log_id),
+  CONSTRAINT fk_alert_logs_alert FOREIGN KEY (alert_id)
+    REFERENCES alerts (id) ON DELETE CASCADE,
+  CONSTRAINT fk_alert_logs_log FOREIGN KEY (log_id)
+    REFERENCES logs (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS incidents (

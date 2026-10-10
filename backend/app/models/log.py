@@ -43,6 +43,7 @@ class Log(Base):
     __table_args__ = (
         UniqueConstraint("event_id", name="uq_logs_event_id"),
         Index("ix_logs_event_time", "event_time"),
+        Index("ix_logs_source_event_time", "source_ip", "event_time"),
         Index("ix_logs_event_type", "event_type"),
         Index("ix_logs_username", "username"),
         Index("ix_logs_source_ip", "source_ip"),

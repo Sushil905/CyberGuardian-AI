@@ -11,9 +11,7 @@ class Settings(BaseSettings):
 
     app_name: str = "CyberGuardian AI API"
     api_v1_prefix: str = "/api/v1"
-    database_url: str = (
-        "mysql+pymysql://cyberguardian:replace-with-local-db-password@127.0.0.1:3306/prjects?charset=utf8mb4"
-    )
+    database_url: str = "mysql+pymysql://cyberguardian:replace-with-local-db-password@127.0.0.1:3306/prjects?charset=utf8mb4"
     redis_url: str | None = None
     jwt_secret_key: SecretStr = SecretStr("")
     jwt_algorithm: str = "HS256"
@@ -24,6 +22,13 @@ class Settings(BaseSettings):
     upload_max_records: int = 10_000
     log_bulk_max_records: int = 500
     log_max_json_bytes: int = 16 * 1024
+    brute_force_window_minutes: int = 10
+    brute_force_threshold: int = 5
+    port_scan_window_minutes: int = 5
+    port_scan_threshold: int = 20
+    suspicious_login_window_minutes: int = 10
+    suspicious_login_threshold: int = 3
+    detection_context_max_logs: int = 1000
     cors_origins: list[str] = ["http://localhost:5173"]
     bootstrap_admin_email: EmailStr | None = None
     bootstrap_admin_password: SecretStr | None = None
@@ -70,6 +75,35 @@ class Settings(BaseSettings):
     def validate_log_bulk_max_records(cls, value: int) -> int:
         if not 1 <= value <= 10_000:
             raise ValueError("LOG_BULK_MAX_RECORDS must be between 1 and 10000")
+        return value
+
+    @field_validator(
+        "brute_force_window_minutes",
+        "port_scan_window_minutes",
+        "suspicious_login_window_minutes",
+    )
+    @classmethod
+    def validate_detection_windows(cls, value: int) -> int:
+        if not 1 <= value <= 1440:
+            raise ValueError("detection windows must be between 1 and 1440 minutes")
+        return value
+
+    @field_validator(
+        "brute_force_threshold",
+        "port_scan_threshold",
+        "suspicious_login_threshold",
+    )
+    @classmethod
+    def validate_detection_thresholds(cls, value: int) -> int:
+        if not 1 <= value <= 10_000:
+            raise ValueError("detection thresholds must be between 1 and 10000")
+        return value
+
+    @field_validator("detection_context_max_logs")
+    @classmethod
+    def validate_detection_context_limit(cls, value: int) -> int:
+        if not 100 <= value <= 10_000:
+            raise ValueError("DETECTION_CONTEXT_MAX_LOGS must be between 100 and 10000")
         return value
 
     @model_validator(mode="after")

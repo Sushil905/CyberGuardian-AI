@@ -16,8 +16,9 @@ The schema aligns `users` with the Authentication module. Application-generated 
 - `logs`: normalized searchable fields plus the original JSON event.
 - `threats`: anomaly findings tied to source logs.
 - `risk_scores`: bounded 0–100 score and severity per finding.
-- `alerts`: alert state, assignment, and one alert per risk score.
+- `alerts`: alert state, assignment, rule metadata, evidence, and correlation information.
+- `alert_logs`: supporting log references for correlated rule alerts.
 - `alert_history`: status change audit trail.
 - `recommendations`: response guidance attached to an alert.
 
-For a fresh local database, either run the full SQL script and then `cd backend && alembic stamp 0005_security_log_ingestion`, or create an empty `prjects` database and run `cd backend && alembic upgrade head`. Docker Compose creates an empty database and applies migrations automatically. Existing databases at an earlier revision should run `alembic upgrade head`; the log migration backfills missing legacy event types as `legacy_unknown` and assigns existing logs the `system` category without dropping records. The API must not connect as MySQL `root` in a deployed environment.
+For a fresh local database, either run the full SQL script and then `cd backend && alembic stamp 0006_rule_based_detection_alerts`, or create an empty `prjects` database and run `cd backend && alembic upgrade head`. Docker Compose creates an empty database and applies migrations automatically. Existing databases at an earlier revision should run `alembic upgrade head`; the log migration backfills missing legacy event types as `legacy_unknown` and assigns existing logs the `system` category without dropping records. The API must not connect as MySQL `root` in a deployed environment.

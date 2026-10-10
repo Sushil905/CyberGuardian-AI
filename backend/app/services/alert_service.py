@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime
+
+from sqlalchemy import func, insert, select
+from sqlalchemy.orm import Session
+
+from app.detection.base_rule import DetectionFinding
+from app.models.log import Log
+from app.models.security import (
+    Alert,
+    AlertHistory,
+    AlertStatus,
+    RiskScore,
+    Severity,
+    Threat,
+    alert_logs,
+)
+
+
+class AlertPersistenceError(RuntimeError):
+    """Rule findings could not be saved as alerts."""
+
+
+_SCORES = {
+    Severity.LOW: 20,
+    Severity.MEDIUM: 45,
+    Severity.HIGH: 75,
+    Severity.CRITICAL: 95,
+}
+
+
+def _correlation_key(finding: DetectionFinding) -> str:
+    window_seconds = int(finding.evidence.get("window_minutes", 0) or 5) * 60
+    bucket = int(finding.last_seen.timestamp()) // max(window_seconds, 60)
+    payload = json.dumps(
+        [finding.rule_id, finding.source_ip, finding.identity or "", bucket],
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _utc_naive(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=UTC).replace(tzinfo=None)
+    return value.astimezone(UTC).replace(tzinfo=None)
+
+
+class AlertService:
+    """Correlates rule findings to existing alerts and links supporting logs."""
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    def persist(self, finding: DetectionFinding, trigger: Log) -> Alert:
+        key = _correlation_key(finding)
+        alert = self.db.scalar(select(Alert).where(Alert.correlation_key == key))
+        if alert is None:
+            threat = self.db.scalar(select(Threat).where(Threat.log_id == trigger.id))
+            if threat is None:
+                threat = Threat(
+                    log_id=trigger.id,
+                    threat_type=finding.rule_id,
+                    model_score=1.0,
+                    is_anomaly=True,
+                    features={"rule": finding.rule_id, "evidence": finding.evidence},
+                    detection_version="rule-engine-v1",
+                )
+                self.db.add(threat)
+                self.db.flush()
+            else:
+                existing_rules = (
+                    threat.features.get("rule_findings", [])
+                    if isinstance(threat.features, dict)
+                    else []
+                )
+                if finding.rule_id not in existing_rules:
+                    threat.features = {
+                        **(threat.features or {}),
+                        "rule_findings": [*existing_rules, finding.rule_id],
+                    }
+
+            risk_score = RiskScore(
+                threat_id=threat.id,
+                score=_SCORES[finding.severity],
+                severity=finding.severity,
+                factors={"rule": finding.rule_id, **finding.evidence},
+                scoring_version="rule-engine-v1",
+            )
+            self.db.add(risk_score)
+            self.db.flush()
+            alert = Alert(
+                threat_id=threat.id,
+                risk_score_id=risk_score.id,
+                title=finding.title,
+                description=finding.description,
+                severity=finding.severity,
+                status=AlertStatus.NEW,
+                detection_rule=finding.rule_id,
+                source_ip=finding.source_ip,
+                first_seen=_utc_naive(finding.first_seen),
+                last_seen=_utc_naive(finding.last_seen),
+                occurrence_count=0,
+                correlation_key=key,
+                evidence=finding.evidence,
+            )
+            self.db.add(alert)
+            self.db.flush()
+            self.db.add(
+                AlertHistory(
+                    alert_id=alert.id,
+                    changed_by=None,
+                    old_status=None,
+                    new_status=AlertStatus.NEW,
+                    note=f"Automatically created by rule {finding.rule_id}.",
+                )
+            )
+        else:
+            first_seen = _utc_naive(finding.first_seen)
+            last_seen = _utc_naive(finding.last_seen)
+            old_first = _utc_naive(alert.first_seen) if alert.first_seen else first_seen
+            old_last = _utc_naive(alert.last_seen) if alert.last_seen else last_seen
+            alert.first_seen = min(first_seen, old_first)
+            alert.last_seen = max(last_seen, old_last)
+            alert.description = finding.description
+            alert.evidence = finding.evidence
+
+        related_ids = set(finding.related_log_ids)
+        related_ids.add(trigger.id)
+        existing_ids = (
+            set(
+                self.db.scalars(
+                    select(alert_logs.c.log_id).where(
+                        alert_logs.c.alert_id == alert.id,
+                        alert_logs.c.log_id.in_(related_ids),
+                    )
+                ).all()
+            )
+            if related_ids
+            else set()
+        )
+        missing_ids = related_ids - existing_ids
+        if missing_ids:
+            self.db.execute(
+                insert(alert_logs),
+                [{"alert_id": alert.id, "log_id": log_id} for log_id in missing_ids],
+            )
+        alert.occurrence_count = int(
+            self.db.scalar(
+                select(func.count())
+                .select_from(alert_logs)
+                .where(alert_logs.c.alert_id == alert.id)
+            )
+            or 0
+        )
+        alert.updated_at = datetime.now(UTC)
+        self.db.flush()
+        return alert

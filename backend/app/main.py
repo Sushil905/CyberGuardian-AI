@@ -18,6 +18,7 @@ except ImportError:  # Redis support remains optional for local and single-conta
 
 from app.api.routes.auth import router as auth_router
 from app.api.routes.dashboard import router as dashboard_router
+from app.api.routes.detection import router as rule_detection_router
 from app.api.routes.logs import router as logs_router
 from app.api.routes.incidents import router as incidents_router
 from app.api.routes.alerts import router as alerts_router
@@ -181,6 +182,7 @@ def readiness():
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(users_router, prefix=settings.api_v1_prefix)
 app.include_router(logs_router, prefix=settings.api_v1_prefix)
+app.include_router(rule_detection_router, prefix=settings.api_v1_prefix)
 app.include_router(dashboard_router, prefix=settings.api_v1_prefix)
 app.include_router(detections_router, prefix=settings.api_v1_prefix)
 app.include_router(threat_router, prefix=settings.api_v1_prefix)

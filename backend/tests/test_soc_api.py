@@ -56,11 +56,9 @@ def test_brute_force_detection_creates_alert_and_incident(client):
     assert alerts.status_code == 200
     alert = _data(alerts)["items"][0]
     assert alert["status"] == "new"
-    assert alert["risk_score"]["severity"] == "critical"
+    assert alert["risk_score"]["severity"] == "high"
 
-    incident = client.post(
-        "/api/v1/incidents", headers=headers, json={"alert_id": alert["id"]}
-    )
+    incident = client.post("/api/v1/incidents", headers=headers, json={"alert_id": alert["id"]})
     assert incident.status_code == 201
     changed = client.patch(
         f"/api/v1/incidents/{_data(incident)['id']}",
@@ -96,12 +94,17 @@ def test_failed_then_successful_login_triggers_suspicious_login(client):
         client.post(
             "/api/v1/logs",
             headers=headers,
-            json={"event_type": "login_failed", "source_ip": "203.0.113.9"},
+            json={"event_type": "login_failed", "source_ip": "203.0.113.9", "username": "alice"},
         )
+    client.post(
+        "/api/v1/logs",
+        headers=headers,
+        json={"event_type": "login_failed", "source_ip": "203.0.113.9", "username": "alice"},
+    )
     success = client.post(
         "/api/v1/logs",
         headers=headers,
-        json={"event_type": "login_success", "source_ip": "203.0.113.9"},
+        json={"event_type": "login_success", "source_ip": "203.0.113.9", "username": "alice"},
     )
     assert success.status_code == 201
     alerts = _data(client.get("/api/v1/alerts", headers=headers))["items"]

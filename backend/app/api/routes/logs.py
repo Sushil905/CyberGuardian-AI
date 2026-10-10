@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user
 from app.core.config import settings
 from app.db import get_db
+from app.detection.detection_engine import DetectionEngine
 from app.models.log import EventSeverity, Log, LogCategory
 from app.models.user import User
 from app.schemas.events import LogEventPage
@@ -30,7 +31,6 @@ from app.services.log_service import (
     LogPersistenceError,
     LogService,
 )
-from app.services.threat_detector import detect_and_create_alerts
 
 router = APIRouter(prefix="/logs", tags=["Log Management"])
 logger = logging.getLogger("cyberguardian.logs")
@@ -44,10 +44,6 @@ def ingest_event(
 ):
     try:
         log = LogService(db).stage_one(payload, user.id)
-        # Retain the existing SOC detection hook for backward compatibility.
-        # Storage and validation remain in LogService; detection can be moved
-        # to its own pipeline independently.
-        detect_and_create_alerts(db, log)
         db.commit()
     except DuplicateEventIdError as exc:
         raise HTTPException(
@@ -71,6 +67,10 @@ def ingest_event(
         db.rollback()
         raise
     db.refresh(log)
+    try:
+        DetectionEngine(db).evaluate_log(log)
+    except Exception:
+        logger.exception("Detection failed after log persistence log_id=%s", log.id)
     return log
 
 
@@ -93,6 +93,11 @@ def ingest_bulk(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Log storage failed; no batch records were committed",
         ) from exc
+    for log in logs:
+        try:
+            DetectionEngine(db).evaluate_log(log)
+        except Exception:
+            logger.exception("Detection failed after log persistence log_id=%s", log.id)
     return BulkLogResponse(accepted=len(logs), log_ids=[log.id for log in logs])
 
 
@@ -134,11 +139,16 @@ async def upload_logs(
     db.add_all(logs)
     try:
         db.flush()
-        alert_count = sum(len(detect_and_create_alerts(db, log)) for log in logs)
         db.commit()
     except Exception:
         db.rollback()
         raise
+    alert_count = 0
+    for log in logs:
+        try:
+            alert_count += len(DetectionEngine(db).evaluate_log(log))
+        except Exception:
+            logger.exception("Detection failed after uploaded log persistence log_id=%s", log.id)
     return UploadResponse(
         filename=file.filename or "upload", accepted=len(logs), alerts_created=alert_count
     )
