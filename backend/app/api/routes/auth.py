@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
-from app.core.security import hash_password, verify_password
+from app.core.security import hash_password, password_needs_rehash, verify_password
 from app.db import get_db
 from app.models.user import User, UserRole
 from app.schemas.auth import (
@@ -25,6 +25,7 @@ from app.services.auth_tokens import (
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+_DUMMY_PASSWORD_HASH = "$2b$12$5QV9a7dR/jYgrUFsrZdOtet/ivuCn3/6SPBhO40qoSh9i26iXBcHS"
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
@@ -61,18 +62,23 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     email = str(payload.email).strip().lower()
     user = db.scalar(select(User).where(User.email == email))
-    if (
-        user is None
-        or not verify_password(payload.password, user.password_hash)
-        or not user.is_active
-    ):
+    if user is None:
+        # Keep the missing-account path close to the password verification path
+        # to reduce email-enumeration timing differences.
+        verify_password(payload.password, _DUMMY_PASSWORD_HASH)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not verify_password(payload.password, user.password_hash) or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
     user.last_login_at = datetime.now(UTC)
-    if user.password_hash.startswith("$argon2") and len(payload.password.encode("utf-8")) <= 72:
+    if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
     pair = issue_token_pair(db, user)
     db.commit()

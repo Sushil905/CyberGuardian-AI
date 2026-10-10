@@ -31,10 +31,13 @@ def get_current_user(
         if claims.get("type") != "access":
             raise unauthorized
         user_id = claims.get("sub")
+        token_version = claims.get("ver", 0)
+        if not isinstance(user_id, str) or not isinstance(token_version, int):
+            raise unauthorized
     except jwt.PyJWTError as exc:
         raise unauthorized from exc
     user = db.get(User, user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.token_version != token_version:
         raise unauthorized
     return user
 
@@ -42,7 +45,9 @@ def get_current_user(
 def require_roles(*roles: UserRole):
     def role_dependency(user: User = Depends(get_current_user)) -> User:
         if user.role not in roles:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions"
+            )
         return user
 
     return role_dependency

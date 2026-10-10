@@ -17,7 +17,7 @@ from app.main import app
 
 
 @pytest.fixture
-def client() -> Generator[TestClient, None, None]:
+def test_session_factory() -> Generator[sessionmaker, None, None]:
     engine = create_engine(
         "sqlite+pysqlite://",
         connect_args={"check_same_thread": False},
@@ -26,8 +26,16 @@ def client() -> Generator[TestClient, None, None]:
     Base.metadata.create_all(bind=engine)
     test_session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
+    yield test_session
+
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def client(test_session_factory) -> Generator[TestClient, None, None]:
     def override_get_db():
-        session = test_session()
+        session = test_session_factory()
         try:
             yield session
         finally:
@@ -37,5 +45,3 @@ def client() -> Generator[TestClient, None, None]:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
-    Base.metadata.drop_all(bind=engine)
-    engine.dispose()

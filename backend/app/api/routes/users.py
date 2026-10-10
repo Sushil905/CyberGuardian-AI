@@ -65,14 +65,19 @@ def update_user(
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     changed = False
+    active_status_changed = False
     for field in payload.model_fields_set:
         value = getattr(payload, field)
         if value is not None:
+            if field == "is_active" and user.is_active != value:
+                active_status_changed = True
             setattr(user, field, value.strip() if field == "full_name" else value)
             changed = True
     if not changed:
         raise HTTPException(status_code=422, detail="No user changes supplied")
-    if user.is_active is False:
+    if active_status_changed:
+        user.token_version += 1
+    if active_status_changed and user.is_active is False:
         db.execute(
             update(RefreshSession)
             .where(RefreshSession.user_id == user.id, RefreshSession.revoked_at.is_(None))

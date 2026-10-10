@@ -47,7 +47,9 @@ def _new_session(user_id: str, family_id: str) -> tuple[RefreshSession, str]:
 
 
 def issue_token_pair(db: Session, user: User) -> TokenPair:
-    access_token, access_lifetime = create_access_token(user.id, user.role.value)
+    access_token, access_lifetime = create_access_token(
+        user.id, user.role.value, user.token_version
+    )
     row, refresh_token = _new_session(user.id, str(uuid.uuid4()))
     db.add(row)
     return TokenPair(
@@ -98,7 +100,9 @@ def rotate_refresh_token(db: Session, raw_token: str) -> tuple[TokenPair, User]:
     current.revoked_at = now
     current.replaced_by_hash = next_session.token_hash
     db.add(next_session)
-    access_token, access_lifetime = create_access_token(user.id, user.role.value)
+    access_token, access_lifetime = create_access_token(
+        user.id, user.role.value, user.token_version
+    )
     return (
         TokenPair(
             access_token=access_token,

@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     alert_risk_threshold: int = 60
     upload_max_bytes: int = 10 * 1024 * 1024
     upload_max_records: int = 10_000
+    log_bulk_max_records: int = 500
+    log_max_json_bytes: int = 16 * 1024
     cors_origins: list[str] = ["http://localhost:5173"]
     bootstrap_admin_email: EmailStr | None = None
     bootstrap_admin_password: SecretStr | None = None
@@ -40,6 +42,13 @@ class Settings(BaseSettings):
             raise ValueError("refresh token expiry must be at least one day")
         return value
 
+    @field_validator("jwt_algorithm")
+    @classmethod
+    def validate_jwt_algorithm(cls, value: str) -> str:
+        if value not in {"HS256", "HS384", "HS512"}:
+            raise ValueError("JWT_ALGORITHM must be one of HS256, HS384, or HS512")
+        return value
+
     @field_validator("alert_risk_threshold")
     @classmethod
     def validate_alert_threshold(cls, value: int) -> int:
@@ -47,21 +56,37 @@ class Settings(BaseSettings):
             raise ValueError("alert risk threshold must be between 0 and 100")
         return value
 
-    @field_validator("upload_max_bytes", "upload_max_records")
+    @field_validator(
+        "upload_max_bytes", "upload_max_records", "log_bulk_max_records", "log_max_json_bytes"
+    )
     @classmethod
     def validate_upload_limits(cls, value: int) -> int:
         if value < 1:
             raise ValueError("upload limits must be positive")
         return value
 
+    @field_validator("log_bulk_max_records")
+    @classmethod
+    def validate_log_bulk_max_records(cls, value: int) -> int:
+        if not 1 <= value <= 10_000:
+            raise ValueError("LOG_BULK_MAX_RECORDS must be between 1 and 10000")
+        return value
+
     @model_validator(mode="after")
     def validate_security_settings(self):
         secret = self.jwt_secret_key.get_secret_value()
-        if len(secret.encode("utf-8")) < 32:
-            raise ValueError("JWT_SECRET_KEY must contain at least 32 bytes")
+        minimum_secret_bytes = {"HS256": 32, "HS384": 48, "HS512": 64}[self.jwt_algorithm]
+        if len(secret.encode("utf-8")) < minimum_secret_bytes:
+            raise ValueError(
+                f"JWT_SECRET_KEY must contain at least {minimum_secret_bytes} bytes "
+                f"for {self.jwt_algorithm}"
+            )
         if bool(self.bootstrap_admin_email) != bool(self.bootstrap_admin_password):
             raise ValueError("Set both BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD")
-        if self.bootstrap_admin_password and len(self.bootstrap_admin_password.get_secret_value()) < 12:
+        if (
+            self.bootstrap_admin_password
+            and len(self.bootstrap_admin_password.get_secret_value()) < 12
+        ):
             raise ValueError("BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters")
         if (
             self.bootstrap_admin_password
