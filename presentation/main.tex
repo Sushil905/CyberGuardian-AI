@@ -1,0 +1,62 @@
+\documentclass[aspectratio=169]{beamer}
+\usetheme{metropolis}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+\title{CyberGuardian AI}
+\subtitle{Behavioral Threat Detection and Intelligent Incident Response Platform}
+\author{Project Team}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{frame}{Project Overview}
+    \begin{itemize}
+        \item \textbf{What is CyberGuardian AI?} An AI-powered cybersecurity platform designed for behavioral log analysis, anomaly detection, and streamlined incident response.
+        \item \textbf{Core Objective:} To help security analysts identify suspicious system and network behavior through machine learning and assign explainable risk scores.
+        \item \textbf{Key Capabilities:}
+        \begin{itemize}
+            \item Multi-format log ingestion (CSV/JSON).
+            \item AI-driven anomaly detection using Isolation Forest.
+            \item Automated risk scoring (0--100) with severity levels (Low to Critical).
+            \item Comprehensive alert investigation and response workflow.
+        \end{itemize}
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{System Architecture}
+    \begin{itemize}
+        \item \textbf{Backend:} Built with \textbf{FastAPI} and \textbf{SQLAlchemy} for a high-performance, asynchronous REST API.
+        \item \textbf{Data Persistence:} \textbf{MySQL} database serving as the source of truth for logs, detections, and alert history.
+        \item \textbf{AI \& ML Engine:}
+        \begin{itemize}
+            \item \textbf{Isolation Forest:} Used for unsupervised anomaly detection to find "outliers" in behavioral data.
+            \item \textbf{Risk Engine:} Translates ML signals into explainable, human-readable risk scores.
+        \end{itemize}
+        \item \textbf{Deployment:} Containerized using \textbf{Docker Compose} for consistent environment setup across development and production.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Key Features \& Workflow}
+    \begin{enumerate}
+        \item \textbf{Ingestion:} Analysts upload system logs $\rightarrow$ API validates and normalizes data.
+        \item \textbf{Detection:} The ML module analyzes features $\rightarrow$ Anomaly signal is generated.
+        \item \textbf{Risk Scoring:} Risk engine applies explainable factors $\rightarrow$ Severity is assigned.
+        \item \textbf{Response:} High-risk events trigger alerts $\rightarrow$ Analyst investigates and applies recommendations.
+        \item \textbf{Analytics:} Real-time dashboard tracks daily trends and risk distributions.
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}{Possible Outcomes \& Future Impact}
+    \begin{itemize}
+        \item \textbf{Reduced Mean Time to Detect (MTTD):} AI-driven anomalies surface threats faster than manual rule-based searching.
+        \item \textbf{Lower False Positive Rates:} By combining ML anomalies with a weighted risk engine, only truly suspicious events are escalated.
+        \item \textbf{Explainable Security:} Moving from "black-box" AI to explainable risk scores allows analysts to understand \textit{why} an event is critical.
+        \item \textbf{Scalable Defense:} Modular architecture allows the addition of new AI models (e.g., LLM-based threat analysis) without rewriting the core system.
+    \end{itemize}
+\end{frame}
+
+\end{document}

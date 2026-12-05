@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
+from app.core.config import settings
 from app.core.security import hash_password, password_needs_rehash, verify_password
 from app.db import get_db
 from app.models.user import User, UserRole
@@ -30,6 +31,12 @@ _DUMMY_PASSWORD_HASH = "$2b$12$5QV9a7dR/jYgrUFsrZdOtet/ivuCn3/6SPBhO40qoSh9i26iX
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    if not settings.public_registration_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public registration is currently disabled. Please contact an administrator.",
+        )
+
     email = str(payload.email).strip().lower()
     if db.scalar(select(User.id).where(User.email == email)) is not None:
         raise HTTPException(

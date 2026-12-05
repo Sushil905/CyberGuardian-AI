@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import asyncio
+import logging
 from collections.abc import Mapping, Set
 from datetime import UTC, datetime
 
@@ -19,15 +21,16 @@ from app.models.security import (
     Threat,
     alert_logs,
 )
+from app.services.notifications import NotificationService, NotificationChannel
+from app.core.websocket import manager as ws_manager
 
+logger = logging.getLogger(__name__)
 
 class AlertPersistenceError(RuntimeError):
     """Rule findings could not be saved as alerts."""
 
-
 class AlertNotFoundError(LookupError):
     """An alert requested for workflow management does not exist."""
-
 
 class InvalidAlertStatusTransition(ValueError):
     """The requested alert status transition is not permitted."""
@@ -38,9 +41,6 @@ class InvalidAlertStatusTransition(ValueError):
         requested_value = requested.value if isinstance(requested, AlertStatus) else str(requested)
         super().__init__(f"Cannot transition alert from {current.value} to {requested_value}")
 
-
-# `open` remains a supported persisted status for compatibility with alerts created by
-# earlier detection flows. It follows the same initial triage choices as `new`.
 ALERT_STATUS_TRANSITIONS = {
     AlertStatus.NEW: frozenset({AlertStatus.INVESTIGATING, AlertStatus.FALSE_POSITIVE}),
     AlertStatus.OPEN: frozenset({AlertStatus.INVESTIGATING, AlertStatus.FALSE_POSITIVE}),
@@ -51,14 +51,12 @@ ALERT_STATUS_TRANSITIONS = {
     AlertStatus.FALSE_POSITIVE: frozenset({AlertStatus.INVESTIGATING}),
 }
 
-
 _SCORES = {
     Severity.LOW: 20,
     Severity.MEDIUM: 45,
     Severity.HIGH: 75,
     Severity.CRITICAL: 95,
 }
-
 
 def _correlation_key(finding: DetectionFinding) -> str:
     window_seconds = int(finding.evidence.get("window_minutes", 0) or 5) * 60
@@ -69,12 +67,10 @@ def _correlation_key(finding: DetectionFinding) -> str:
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
-
 def _utc_naive(value: datetime) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         return value.replace(tzinfo=UTC).replace(tzinfo=None)
     return value.astimezone(UTC).replace(tzinfo=None)
-
 
 class AlertService:
     """Correlates rule findings to existing alerts and links supporting logs."""
@@ -83,11 +79,13 @@ class AlertService:
         self,
         db: Session,
         status_transitions: Mapping[AlertStatus, Set[AlertStatus]] | None = None,
+        notification_service: NotificationService | None = None,
     ):
         self.db = db
         self.status_transitions = (
             ALERT_STATUS_TRANSITIONS if status_transitions is None else status_transitions
         )
+        self.notification_service = notification_service
 
     def transition_status(
         self,
@@ -104,7 +102,7 @@ class AlertService:
             try:
                 new_status = AlertStatus(new_status)
             except (TypeError, ValueError):
-                raise InvalidAlertStatusTransition(alert.status, new_status) from None
+                raise InvalidAlertStatusTransition(alert.status, new_status)
         if new_status not in self.status_transitions.get(alert.status, frozenset()):
             raise InvalidAlertStatusTransition(alert.status, new_status)
 
@@ -208,7 +206,8 @@ class AlertService:
                         alert_logs.c.alert_id == alert.id,
                         alert_logs.c.log_id.in_(related_ids),
                     )
-                ).all()
+                )
+                .all()
             )
             if related_ids
             else set()
@@ -229,4 +228,41 @@ class AlertService:
         )
         alert.updated_at = datetime.now(UTC)
         self.db.flush()
+
+        # --- Real-time & Notification Integration ---
+        alert_data = {
+            "id": alert.id,
+            "title": alert.title,
+            "severity": alert.severity.value,
+            "description": alert.description,
+            "source_ip": alert.source_ip,
+            "timestamp": alert.updated_at.isoformat()
+        }
+
+        # 1. Real-time Broadcast via WebSockets
+        try:
+            asyncio.create_task(ws_manager.broadcast({
+                "type": "NEW_ALERT",
+                "data": alert_data
+            }))
+        except Exception as e:
+            logger.error(f"WebSocket broadcast failed for alert {alert.id}: {e}")
+
+        # 2. External Notifications (Email/Slack)
+        if self.notification_service:
+            try:
+                if alert.severity == Severity.CRITICAL:
+                    # In production, delegate to background tasks
+                    asyncio.create_task(self.notification_service.notify_critical_alert(
+                        alert.id, alert.severity.value, alert.title, alert.description
+                    ))
+                elif alert.severity == Severity.HIGH:
+                    asyncio.create_task(self.notification_service.send_notification(
+                        NotificationChannel.SLACK,
+                        f"High Severity Alert: {alert.title}",
+                        context=alert_data
+                    ))
+            except Exception as e:
+                logger.error(f"Notification failed for alert {alert.id}: {e}")
+
         return alert

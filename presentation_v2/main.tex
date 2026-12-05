@@ -1,0 +1,90 @@
+\documentclass[aspectratio=169]{beamer}
+\usetheme{metropolis}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+\title{CyberGuardian AI}
+\subtitle{Behavioral Threat Detection and Intelligent Incident Response Platform}
+\author{Project Team}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{frame}{Project Overview}
+    \begin{itemize}
+        \item \textbf{What is CyberGuardian AI?} An AI-powered cybersecurity platform designed for behavioral log analysis, anomaly detection, and streamlined incident response.
+        \item \textbf{Core Objective:} To help security analysts identify suspicious system and network behavior through machine learning and assign explainable risk scores.
+        \item \textbf{Key Capabilities:}
+        \begin{itemize}
+            \item Multi-format log ingestion (CSV/JSON).
+            \item AI-driven anomaly detection using Isolation Forest.
+            \item Automated risk scoring (0--100) with severity levels (Low to Critical).
+            \item Comprehensive alert investigation and response workflow.
+        \end{itemize}
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{System Architecture}
+    \begin{itemize}
+        \item \textbf{Backend:} Built with \textbf{FastAPI} and \textbf{SQLAlchemy} for a high-performance, asynchronous REST API.
+        \item \textbf{Data Persistence:} \textbf{MySQL} database serving as the source of truth for logs, detections, and alert history.
+        \item \textbf{AI \& ML Engine:}
+        \begin{itemize}
+            \item \textbf{Isolation Forest:} Used for unsupervised anomaly detection to find "outliers" in behavioral data.
+            \item \textbf{Risk Engine:} Translates ML signals into explainable, human-readable risk scores.
+        \end{itemize}
+        \item \textbf{Deployment:} Containerized using \textbf{Docker Compose} for consistent environment setup across development and production.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Threats, ML \& GenAI Integration}
+    \begin{itemize}
+        \item \textbf{Threats Targeted:}
+        \begin{itemize}
+            \item \textbf{Brute Force Attacks:} Repeated failed login attempts.
+            \item \textbf{Port Scanning:} Sequential connection attempts to multiple ports.
+            \item \textbf{Privilege Escalation:} Unauthorized shifts to admin/root access.
+            \item \textbf{Suspicious Logins:} Access from unusual IPs or abnormal timeframes.
+        \end{itemize}
+        \item \textbf{The AI Stack:}
+        \begin{itemize}
+            \item \textbf{Traditional ML:} \textit{Isolation Forest} for behavioral anomaly detection.
+            \item \textbf{GenAI:} Integration with \textit{Ollama/LLMs} for intelligent threat analysis and automated response recommendations.
+        \end{itemize}
+        \item \textbf{Datasets:} Synthetic and sanitized system/network logs (CSV/JSON) featuring normal behavioral baselines and injected threat signatures.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Key Features \& Workflow}
+    \begin{enumerate}
+        \item \textbf{Ingestion:} Analysts upload system logs $\rightarrow$ API validates and normalizes data.
+        \item \textbf{Detection:} The ML module analyzes features $\rightarrow$ Anomaly signal is generated.
+        \item \textbf{Risk Scoring:} Risk engine applies explainable factors $\rightarrow$ Severity is assigned.
+        \item \textbf{Response:} High-risk events trigger alerts $\rightarrow$ Analyst investigates and applies recommendations.
+        \item \textbf{Analytics:} Real-time dashboard tracks daily trends and risk distributions.
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}{Demo Walkthrough}
+    \begin{itemize}
+        \item \textbf{Phase 1: Log Upload} $\rightarrow$ Demonstrating CSV/JSON ingestion via the API.
+        \item \textbf{Phase 2: AI Detection} $\rightarrow$ Showcasing the Isolation Forest identifying a "Critical" anomaly.
+        \item \textbf{Phase 3: Risk Analysis} $\rightarrow$ Displaying the explainable score and severity breakdown.
+        \item \textbf{Phase 4: Response} $\rightarrow$ Generating a GenAI-powered recommendation for the detected threat.
+        \item \textbf{Phase 5: Dashboard} $\rightarrow$ Visualizing the risk distribution and daily trend charts.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Possible Outcomes \& Future Impact}
+    \begin{itemize}
+        \item \textbf{Reduced Mean Time to Detect (MTTD):} AI-driven anomalies surface threats faster than manual rule-based searching.
+        \item \textbf{Lower False Positive Rates:} By combining ML anomalies with a weighted risk engine, only truly suspicious events are escalated.
+        \item \textbf{Explainable Security:} Moving from "black-box" AI to explainable risk scores allows analysts to understand \textit{why} an event is critical.
+        \item \textbf{Scalable Defense:} Modular architecture allows the addition of new AI models (e.g., LLM-based threat analysis) without rewriting the core system.
+    \end{itemize}
+\end{frame}
+
+\end{document}

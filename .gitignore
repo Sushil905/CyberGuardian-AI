@@ -3,6 +3,11 @@ backend/.env
 **/__pycache__/
 *.py[cod]
 **/.venv/
+**/venv/
+**/node_modules/
+**/dist/
+**/.env.local
+*.log
 **/*.egg-info/
 .DS_Store
 ml/model.pkl

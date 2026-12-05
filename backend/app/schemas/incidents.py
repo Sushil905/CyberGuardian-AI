@@ -1,6 +1,7 @@
 from datetime import datetime
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.security import IncidentStatus
 
@@ -15,6 +16,13 @@ class IncidentUpdateRequest(BaseModel):
     assigned_to: str | None = Field(default=None, max_length=36)
     response_action: str | None = Field(default=None, max_length=4000)
     status: IncidentStatus | None = None
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def reject_null_status(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("status must not be null")
+        return value
 
 
 class IncidentResponse(BaseModel):

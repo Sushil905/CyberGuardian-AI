@@ -1,20 +1,21 @@
 import os
-
-os.environ["JWT_SECRET_KEY"] = "test-only-signing-secret-with-at-least-32-bytes"
-os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
-
-from collections.abc import Generator
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from collections.abc import Generator
 
 import app.models  # noqa: F401
 from app.db import Base, get_db
 from app.main import app
+from app.core.config import settings
 
+# Force the attribute onto the singleton for tests
+setattr(settings, "public_registration_enabled", True)
+
+os.environ["JWT_SECRET_KEY"] = "test-only-signing-secret-with-at-least-32-bytes"
+os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
 
 @pytest.fixture
 def test_session_factory() -> Generator[sessionmaker, None, None]:

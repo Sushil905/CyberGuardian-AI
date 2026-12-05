@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
     bootstrap_admin_email: EmailStr | None = None
     bootstrap_admin_password: SecretStr | None = None
+    public_registration_enabled: bool = False
 
     @field_validator("access_token_expire_minutes")
     @classmethod
